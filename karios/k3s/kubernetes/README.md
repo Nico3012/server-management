@@ -10,4 +10,8 @@ chmod 600 ./k3s.yaml
 kubectl --kubeconfig ./k3s.yaml get nodes
 
 kubectl --kubeconfig ./k3s.yaml apply -f hello-world.yaml
+kubectl --kubeconfig ./k3s.yaml delete -f hello-world.yaml
+
+kubectl --kubeconfig ./k3s.yaml apply -f n8n.yaml
+kubectl --kubeconfig ./k3s.yaml get pods,pvc,svc,endpoints,ingress
 ```
