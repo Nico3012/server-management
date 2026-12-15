@@ -1,6 +1,6 @@
 #cloud-config
-install:
-    device: /dev/sda
+install: # install block wird in cloud images einfach ignoriert.
+    device: /dev/nvme0n1
     reboot: true
     auto: true
 k3s:
