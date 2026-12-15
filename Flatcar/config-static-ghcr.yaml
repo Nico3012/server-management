@@ -1,0 +1,122 @@
+variant: flatcar
+version: 1.0.0
+passwd:
+  users:
+    - name: core
+      # Password für 301202. Erstelle mit `openssl passwd -6`
+      password_hash: "$6$quosUPLj89/aJPxV$yHAyuyAXAtN3W4/smsmLPtmtCh9xpDSidJU78qwK39ZpFGvtKxQ54SjDjPAL9kRcDeq8qWLw8dBii37ylDb480"
+
+storage:
+  files:
+    - path: /etc/tmpfiles.d/opt-bin.conf
+      mode: 0644
+      contents:
+        inline: |
+          d /opt/bin 0755 root root -
+
+    - path: /var/lib/rancher/k3s/server/manifests/webrtc-web.yaml
+      mode: 0644
+      contents:
+        inline: |
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: webrtc-web
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: webrtc-web
+            template:
+              metadata:
+                labels:
+                  app: webrtc-web
+              spec:
+                containers:
+                  - name: whoami
+                    image: ghcr.io/traefik/whoami:latest
+                    ports:
+                      - containerPort: 80
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: webrtc-web
+          spec:
+            selector:
+              app: webrtc-web
+            ports:
+              - port: 80
+                targetPort: 80
+          ---
+          apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            name: webrtc-web
+          spec:
+            ingressClassName: traefik
+            rules:
+              - http:
+                  paths:
+                    - path: /
+                      pathType: Prefix
+                      backend:
+                        service:
+                          name: webrtc-web
+                          port:
+                            number: 80
+
+systemd:
+  units:
+    # Docker komplett deaktivieren (nur k3s containerd läuft)
+    - name: docker.service
+      mask: true
+    - name: docker.socket
+      mask: true
+
+    - name: k3s-install.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Download k3s binary
+        Wants=network-online.target
+        After=network-online.target
+        ConditionPathExists=!/opt/bin/k3s
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/usr/bin/curl -sfL https://github.com/k3s-io/k3s/releases/latest/download/k3s -o /opt/bin/k3s
+        ExecStartPost=/usr/bin/chmod +x /opt/bin/k3s
+
+        [Install]
+        WantedBy=multi-user.target
+
+    - name: k3s.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Lightweight Kubernetes
+        Documentation=https://k3s.io
+        Wants=network-online.target k3s-install.service
+        After=network-online.target k3s-install.service
+
+        [Service]
+        Type=notify
+        EnvironmentFile=-/etc/default/%N
+        EnvironmentFile=-/etc/sysconfig/%N
+        KillMode=process
+        Delegate=yes
+        LimitNOFILE=1048576
+        LimitNPROC=infinity
+        LimitCORE=infinity
+        TasksMax=infinity
+        TimeoutStartSec=0
+        Restart=always
+        RestartSec=5s
+        ExecStartPre=-/sbin/modprobe br_netfilter
+        ExecStartPre=-/sbin/modprobe overlay
+        ExecStart=/opt/bin/k3s server
+
+        [Install]
+        WantedBy=multi-user.target

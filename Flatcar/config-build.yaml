@@ -1,0 +1,147 @@
+variant: flatcar
+version: 1.0.0
+passwd:
+  users:
+    - name: core
+      # Password für 301202. Erstelle mit `openssl passwd -6`
+      password_hash: "$6$quosUPLj89/aJPxV$yHAyuyAXAtN3W4/smsmLPtmtCh9xpDSidJU78qwK39ZpFGvtKxQ54SjDjPAL9kRcDeq8qWLw8dBii37ylDb480"
+
+storage:
+  files:
+    # 1. Verzeichnis /opt/bin für k3s anlegen
+    - path: /etc/tmpfiles.d/opt-bin.conf
+      mode: 0644
+      contents:
+        inline: |
+          d /opt/bin 0755 root root -
+
+    # 2. Kubernetes-Manifest (wird von k3s automatisch deployed)
+    - path: /var/lib/rancher/k3s/server/manifests/webrtc-web.yaml
+      mode: 0644
+      contents:
+        inline: |
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: webrtc-web
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: webrtc-web
+            template:
+              metadata:
+                labels:
+                  app: webrtc-web
+              spec:
+                containers:
+                  - name: webrtc-web
+                    image: docker.io/library/rpi-webrtc-web:local
+                    imagePullPolicy: Never
+                    env:
+                      - name: PRODUCTION_MODE
+                        value: "1"
+                    ports:
+                      - containerPort: 80
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: webrtc-web
+          spec:
+            selector:
+              app: webrtc-web
+            ports:
+              - port: 80
+                targetPort: 80
+          ---
+          apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            name: webrtc-web
+          spec:
+            ingressClassName: traefik
+            rules:
+              - http:
+                  paths:
+                    - path: /
+                      pathType: Prefix
+                      backend:
+                        service:
+                          name: webrtc-web
+                          port:
+                            number: 80
+
+systemd:
+  units:
+    # 1. k3s-Binary herunterladen
+    - name: k3s-install.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Download k3s binary
+        Wants=network-online.target
+        After=network-online.target
+        ConditionPathExists=!/opt/bin/k3s
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/usr/bin/curl -sfL https://github.com/k3s-io/k3s/releases/latest/download/k3s -o /opt/bin/k3s
+        ExecStartPost=/usr/bin/chmod +x /opt/bin/k3s
+
+        [Install]
+        WantedBy=multi-user.target
+
+    # 2. k3s-Server starten
+    - name: k3s.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Lightweight Kubernetes
+        Documentation=https://k3s.io
+        Wants=network-online.target k3s-install.service
+        After=network-online.target k3s-install.service
+
+        [Service]
+        Type=notify
+        EnvironmentFile=-/etc/default/%N
+        EnvironmentFile=-/etc/sysconfig/%N
+        KillMode=process
+        Delegate=yes
+        LimitNOFILE=1048576
+        LimitNPROC=infinity
+        LimitCORE=infinity
+        TasksMax=infinity
+        TimeoutStartSec=0
+        Restart=always
+        RestartSec=5s
+        ExecStartPre=-/sbin/modprobe br_netfilter
+        ExecStartPre=-/sbin/modprobe overlay
+        ExecStart=/opt/bin/k3s server
+
+        [Install]
+        WantedBy=multi-user.target
+
+    # 3. Git-Repo klonen, Docker-Image bauen und in k3s importieren
+    - name: build-webrtc-web.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Build webrtc-web container image from GitHub
+        Wants=network-online.target docker.service k3s.service
+        After=network-online.target docker.service k3s.service
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/bin/bash -c '\
+          set -e; \
+          rm -rf /tmp/rpi_webrtc_data_channel; \
+          git clone --depth 1 https://github.com/Nico3012/rpi_webrtc_data_channel.git /tmp/rpi_webrtc_data_channel; \
+          docker build -t docker.io/library/rpi-webrtc-web:local /tmp/rpi_webrtc_data_channel/new_web; \
+          docker save docker.io/library/rpi-webrtc-web:local | /opt/bin/k3s ctr images import -; \
+          rm -rf /tmp/rpi_webrtc_data_channel'
+
+        [Install]
+        WantedBy=multi-user.target
