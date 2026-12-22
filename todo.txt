@@ -1,0 +1,7 @@
+Evaluieren, ob iso und os doch stärker zusammenhängen -> Flatcar wird wieder interessanter
+Und Kairos ist evtl. nicht installierbar auf manchen Systemen mit Secure Boot weil keine Microsoft Zertifikate
+
++ Thema Kryptoagilität: Algorithmus gebrochen => system platt machen und neu installieren (Ausfallzeit möglich durch Kubernetes Wartungsmodus)
+  - Dieser Weg stellt sicher, dass alles stabil läuft. Das würde bedeuten:
+    - Updatelaufzeit im system mit autoupdates so lange environment stabil bleibt
+    - Bei Breaking changes (Z.B. hardwaresicherheitslücke oder Krypto gebrochen): Alles neu installieren mit neustem Stand
